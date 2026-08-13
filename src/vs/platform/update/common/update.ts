@@ -15,6 +15,8 @@ export interface IUpdate {
 	sha256hash?: string;
 }
 
+export type UpdateMode = 'none' | 'manual' | 'start' | 'default' | 'relaxed';
+
 /**
  * Updates are run as a state machine:
  *

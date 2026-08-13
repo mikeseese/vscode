@@ -17,7 +17,7 @@ import { IProductService } from '../../product/common/productService.js';
 import { asJson, IRequestService } from '../../request/common/request.js';
 import { IApplicationStorageMainService } from '../../storage/electron-main/storageMainService.js';
 import { ITelemetryService } from '../../telemetry/common/telemetry.js';
-import { AvailableForDownload, IUpdate, State, StateType, UpdateType } from '../common/update.js';
+import { AvailableForDownload, IUpdate, State, StateType, UpdateMode, UpdateType } from '../common/update.js';
 import { IMeteredConnectionService } from '../../meteredConnection/common/meteredConnection.js';
 import { AbstractUpdateService, createUpdateURL, getUpdateRequestHeaders, IUpdateURLOptions, UpdateErrorClassification } from './abstractUpdateService.js';
 
@@ -129,6 +129,14 @@ export class DarwinUpdateService extends AbstractUpdateService implements IRelau
 			return;
 		}
 
+		// In 'relaxed' mode, learn the available version first (without downloading) so we can
+		// decide whether to hold the update off, before letting Electron's autoUpdater download it.
+		if (!explicit && this.configurationService.getValue<UpdateMode>('update.mode') === 'relaxed') {
+			this.logService.trace('update#doCheckForUpdates - relaxed mode, checking version before auto-download');
+			this.checkForUpdatesRelaxed(url);
+			return;
+		}
+
 		this.logService.trace('update#doCheckForUpdates - using Electron autoUpdater', { url, explicit, background });
 		electron.autoUpdater.checkForUpdates();
 	}
@@ -158,6 +166,39 @@ export class DarwinUpdateService extends AbstractUpdateService implements IRelau
 			}
 		} catch (err) {
 			this.logService.error('update#checkForUpdateNoDownload - failed to check for update', err);
+			this.setState(State.Idle(UpdateType.Archive));
+		}
+	}
+
+	/**
+	 * In 'relaxed' mode, check the update feed without downloading so we can apply the
+	 * monthly/daily hold-off policy. If the update is eligible, delegate to Electron's autoUpdater
+	 * to perform the normal download-and-stage flow.
+	 */
+	private async checkForUpdatesRelaxed(url: string): Promise<void> {
+		const headers = getUpdateRequestHeaders(this.productService.version);
+		this.logService.trace('update#checkForUpdatesRelaxed - checking update server', { url, headers });
+
+		try {
+			const context = await this.requestService.request({ url, headers, callSite: 'updateService.darwin.checkForUpdates' }, CancellationToken.None);
+			const update = await asJson<IUpdate>(context);
+
+			if (!update || !update.url || !update.version || !update.productVersion) {
+				this.logService.trace('update#checkForUpdatesRelaxed - no update available');
+				this.setState(State.Idle(UpdateType.Archive));
+				return;
+			}
+
+			if (this.shouldHoldOffUpdate(update, false)) {
+				this.logService.info('update#checkForUpdatesRelaxed - holding off update in relaxed mode');
+				this.setState(State.Idle(UpdateType.Archive));
+				return;
+			}
+
+			this.logService.trace('update#checkForUpdatesRelaxed - update eligible, delegating to Electron autoUpdater');
+			electron.autoUpdater.checkForUpdates();
+		} catch (err) {
+			this.logService.error('update#checkForUpdatesRelaxed - failed to check for update', err);
 			this.setState(State.Idle(UpdateType.Archive));
 		}
 	}

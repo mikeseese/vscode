@@ -19,9 +19,12 @@ import { IRequestService } from '../../request/common/request.js';
 import { StorageScope, StorageTarget } from '../../storage/common/storage.js';
 import { IApplicationStorageMainService } from '../../storage/electron-main/storageMainService.js';
 import { ITelemetryService } from '../../telemetry/common/telemetry.js';
-import { AvailableForDownload, DisablementReason, IUpdateService, State, StateType, UpdateType } from '../common/update.js';
+import { AvailableForDownload, DisablementReason, IUpdate, IUpdateService, State, StateType, UpdateMode, UpdateType } from '../common/update.js';
+import { evaluateRelaxedUpdate } from '../common/updateUtils.js';
 
 const LAST_KNOWN_VERSION_STORAGE_KEY = 'abstractUpdateService/lastKnownVersion';
+const RELAXED_LAST_PROMPT_MONTH_STORAGE_KEY = 'abstractUpdateService/relaxedLastPromptMonth';
+const RELAXED_LAST_PROMPT_DAY_STORAGE_KEY = 'abstractUpdateService/relaxedLastPromptDay';
 
 export interface IUpdateURLOptions {
 	readonly background?: boolean;
@@ -160,8 +163,8 @@ export abstract class AbstractUpdateService implements IUpdateService {
 			return;
 		}
 
-		const updateMode = this.configurationService.getValue<'none' | 'manual' | 'start' | 'default'>('update.mode');
-		const updateModeInspection = this.configurationService.inspect<'none' | 'manual' | 'start' | 'default'>('update.mode');
+		const updateMode = this.configurationService.getValue<UpdateMode>('update.mode');
+		const updateModeInspection = this.configurationService.inspect<UpdateMode>('update.mode');
 		const policyDisablesUpdates = updateModeInspection.policyValue !== undefined && !this.getProductQuality(updateModeInspection.policyValue);
 		const quality = this.getProductQuality(updateMode);
 
@@ -274,6 +277,45 @@ export abstract class AbstractUpdateService implements IUpdateService {
 
 	private getProductQuality(updateMode: string): string | undefined {
 		return updateMode === 'none' ? undefined : this.productService.quality;
+	}
+
+	/**
+	 * In 'relaxed' update mode the user is prompted to update at most once per
+	 * calendar month, EXCEPT for patch updates to their current version (same
+	 * major.minor), which are surfaced at most once per calendar day.
+	 *
+	 * Returns `true` if the available update should be held off (no download,
+	 * no prompt) for now. Explicit (user-initiated) checks are never held off.
+	 */
+	protected shouldHoldOffUpdate(update: IUpdate, explicit: boolean): boolean {
+		const now = new Date();
+		const currentMonth = `${now.getFullYear()}-${now.getMonth() + 1}`;
+		const decision = evaluateRelaxedUpdate({
+			mode: this.configurationService.getValue<UpdateMode>('update.mode'),
+			explicit,
+			currentVersion: this.productService.version,
+			availableVersion: update.productVersion,
+			currentMonth,
+			currentDay: `${currentMonth}-${now.getDate()}`,
+			lastPromptedMonth: this.applicationStorageMainService.get(RELAXED_LAST_PROMPT_MONTH_STORAGE_KEY, StorageScope.APPLICATION),
+			lastPromptedDay: this.applicationStorageMainService.get(RELAXED_LAST_PROMPT_DAY_STORAGE_KEY, StorageScope.APPLICATION),
+		});
+
+		if (decision.recordMonth !== undefined) {
+			// We are about to surface this month's minor/major update; remember the month.
+			this.applicationStorageMainService.store(RELAXED_LAST_PROMPT_MONTH_STORAGE_KEY, decision.recordMonth, StorageScope.APPLICATION, StorageTarget.MACHINE);
+		}
+
+		if (decision.recordDay !== undefined) {
+			// We are about to surface today's update; remember the day.
+			this.applicationStorageMainService.store(RELAXED_LAST_PROMPT_DAY_STORAGE_KEY, decision.recordDay, StorageScope.APPLICATION, StorageTarget.MACHINE);
+		}
+
+		if (decision.holdOff) {
+			this.logService.info('update#shouldHoldOffUpdate - holding off update; already prompted within the relaxed quiet window');
+		}
+
+		return decision.holdOff;
 	}
 
 	private scheduleCheckForUpdates(delay = 60 * 60 * 1000): Promise<void> {
@@ -415,7 +457,7 @@ export abstract class AbstractUpdateService implements IUpdateService {
 			return undefined;
 		}
 
-		const mode = this.configurationService.getValue<'none' | 'manual' | 'start' | 'default'>('update.mode');
+		const mode = this.configurationService.getValue<UpdateMode>('update.mode');
 
 		if (mode === 'none') {
 			return undefined;

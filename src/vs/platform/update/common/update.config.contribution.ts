@@ -18,7 +18,7 @@ configurationRegistry.registerConfiguration({
 	properties: {
 		'update.mode': {
 			type: 'string',
-			enum: ['none', 'manual', 'start', 'default'],
+			enum: ['none', 'manual', 'start', 'default', 'relaxed'],
 			default: 'default',
 			scope: ConfigurationScope.APPLICATION,
 			description: localize('updateMode', "Configure whether you receive automatic updates. Requires a restart after change. The updates are fetched from a Microsoft online service."),
@@ -27,7 +27,8 @@ configurationRegistry.registerConfiguration({
 				localize('none', "Disable updates."),
 				localize('manual', "Disable automatic background update checks. Updates will be available if you manually check for updates."),
 				localize('start', "Check for updates only on startup. Disable automatic background update checks."),
-				localize('default', "Enable automatic update checks. Code will check for updates automatically and periodically.")
+				localize('default', "Enable automatic update checks. Code will check for updates automatically and periodically."),
+				localize('relaxed', "Check for updates automatically, but only prompt to update monthly. Patch updates for your current version are offered at most once per day.")
 			],
 			policy: {
 				name: 'UpdateMode',
@@ -51,6 +52,10 @@ configurationRegistry.registerConfiguration({
 						{
 							key: 'default',
 							value: localize('default', "Enable automatic update checks. Code will check for updates automatically and periodically."),
+						},
+						{
+							key: 'relaxed',
+							value: localize('relaxed', "Check for updates automatically, but only prompt to update monthly. Patch updates for your current version are offered at most once per day."),
 						}
 					]
 				},

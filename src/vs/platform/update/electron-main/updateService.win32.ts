@@ -218,6 +218,13 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 					return Promise.resolve(null);
 				}
 
+				// In 'relaxed' mode, hold off minor/major updates outside the monthly window
+				// and patch updates outside the daily window.
+				if (this.state.type !== StateType.Overwriting && this.shouldHoldOffUpdate(update, explicit)) {
+					this.setState(State.Idle(updateType));
+					return Promise.resolve(null);
+				}
+
 				if (updateType === UpdateType.Archive) {
 					this.setState(State.AvailableForDownload(update));
 					return Promise.resolve(null);

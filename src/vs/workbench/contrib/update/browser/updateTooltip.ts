@@ -276,6 +276,9 @@ export class UpdateTooltip extends Disposable {
 			case 'start':
 				this.renderMessage(localize('updateTooltip.autoUpdateStart', "Updates will be applied on restart."));
 				break;
+			case 'relaxed':
+				this.renderMessage(localize('updateTooltip.autoUpdateRelaxed', "Automatic updates are checked, but you'll only be prompted monthly. Patch updates to your current version are offered at most once per day."));
+				break;
 			case 'default':
 				if (this.meteredConnectionService.isConnectionMetered) {
 					this.renderMessage(

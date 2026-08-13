@@ -53,6 +53,10 @@ export class LinuxUpdateService extends AbstractUpdateService {
 			.then(update => {
 				if (!update || !update.url || !update.version || !update.productVersion) {
 					this.setState(State.Idle(UpdateType.Archive, undefined, explicit || undefined));
+				} else if (this.shouldHoldOffUpdate(update, explicit)) {
+					// In 'relaxed' mode, hold off minor/major updates outside the monthly window
+					// and patch updates outside the daily window.
+					this.setState(State.Idle(UpdateType.Archive));
 				} else {
 					this.setState(State.AvailableForDownload(update));
 				}
